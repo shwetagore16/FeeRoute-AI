@@ -1,0 +1,60 @@
+name: FeeRoute checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: feeroute
+          POSTGRES_PASSWORD: ci-only-fixture
+          POSTGRES_DB: feeroute
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql+pg8000://feeroute:ci-only-fixture@127.0.0.1:5432/feeroute
+      FEEROUTE_TEST_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - run: pip install -r requirements-dev.lock
+      - run: npm ci
+      - run: python -m alembic upgrade head
+      - run: python reference/check_demo.py
+      - run: python -m ruff check server tests migrations scripts
+      - run: python -m pytest -q tests
+      - run: npm run lint && npm run typecheck && npm run test:components && npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: docker compose config --quiet
+  compose:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: feeroute-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install httpx==0.28.1
+      - run: docker compose up --build -d
+      - run: python -m scripts.check_compose_restart
+      - if: always()
+        run: docker compose down --volumes
+  contracts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: private
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci
+      - run: npm run compile && npm test
+

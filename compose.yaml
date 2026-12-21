@@ -1,0 +1,60 @@
+name: feeroute-ai
+services:
+  secrets:
+    image: python:3.11-slim-bookworm
+    volumes: [db-secret:/run/feeroute]
+    command: ["python","-c","import pathlib,secrets; p=pathlib.Path('/run/feeroute/db-password'); p.exists() or p.write_text(secrets.token_urlsafe(36))"]
+  db:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: feeroute
+      POSTGRES_USER: feeroute
+      POSTGRES_PASSWORD_FILE: /run/feeroute/db-password
+    depends_on:
+      secrets: {condition: service_completed_successfully}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - db-secret:/run/feeroute:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U feeroute -d feeroute"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  mail:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+  app:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+      mail: {condition: service_started}
+    environment:
+      DB_PASSWORD_FILE: /run/feeroute/db-password
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8047}
+      SMTP_HOST: ${SMTP_HOST:-mail}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_TLS: ${SMTP_TLS:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-FeeRoute <no-reply@feeroute.local>}
+      FLYWIRE_SHARED_SECRET: ${FLYWIRE_SHARED_SECRET:-}
+      FLYWIRE_API_KEY: ${FLYWIRE_API_KEY:-}
+      FLYWIRE_PORTAL: ${FLYWIRE_PORTAL:-}
+      FLYWIRE_DIRECTORY_ID: ${FLYWIRE_DIRECTORY_ID:-}
+      FLYWIRE_CURRENCY: ${FLYWIRE_CURRENCY:-}
+      FLYWIRE_REFERENCE_FIELD: ${FLYWIRE_REFERENCE_FIELD:-}
+      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-}
+      FEEROUTE_CONTRACT: ${FEEROUTE_CONTRACT:-}
+    volumes: [db-secret:/run/feeroute:ro]
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8047/api/ready', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    ports: ["127.0.0.1:8047:8047"]
+    command: ["sh","-c","alembic upgrade head && exec python -m uvicorn server.main:app --host 0.0.0.0 --port 8047 --no-access-log"]
+volumes:
+  db-data:
+  db-secret:
+
