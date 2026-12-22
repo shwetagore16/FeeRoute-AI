@@ -189,8 +189,13 @@ test('recovery, session revocation and account deletion', async ({ page }) => {
     page.getByRole('button', { name: 'Sign in', exact: true }),
   ).toBeVisible()
   await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await expect(page.getByRole('heading', { name: 'Recover your account' })).toBeVisible()
   await page.getByLabel('Email', { exact: true }).fill(email)
-  await page.getByRole('button', { name: 'Recover your account' }).click()
+  const [recovery] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/forgot') && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Recover your account' }).click(),
+  ])
+  expect(recovery.status()).toBe(200)
   await expect(page.getByRole('status')).toContainText(
     'If this address has an account',
   )
