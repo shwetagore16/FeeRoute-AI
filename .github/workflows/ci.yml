@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   application:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -30,8 +30,10 @@ jobs:
       - run: python -m ruff check server tests migrations scripts
       - run: python -m pytest -q tests
       - run: npm run lint && npm run typecheck && npm run test:components && npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - name: Run desktop and phone tests with the runner's Chrome
+        env:
+          FEEROUTE_BROWSER: /usr/bin/google-chrome
+        run: npm run test:browser
       - run: docker compose config --quiet
   compose:
     runs-on: ubuntu-latest
